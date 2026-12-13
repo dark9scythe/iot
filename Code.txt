@@ -1,0 +1,100 @@
+#include <math.h>
+
+// Pin definitions for B-L4S5I-IOT01A Arduino headers
+const int MQ_ANALOG_PIN  = A0; // CN4 Pin 1 (STM32 PC5) via 10k/20k voltage divider
+const int MQ_DIGITAL_PIN = D2; // CN3 Pin 3 (STM32 PD14) active LOW threshold
+
+// Hardware constants
+const float RL_KOHM               = 1.0;  // Load resistor on Flying Fish PCB (typically 1 kOhm)
+const float CLEAN_AIR_RATIO_MQ2   = 9.83; // Rs/R0 in clean air from MQ-2 datasheet
+float R0_kOhm = 10.0;                     // Baseline resistance (auto-calibrated in setup)
+
+// Helper: Calculate PPM from datasheet log-log line: PPM = 10^(((log10(Rs/R0) - b) / m))
+float getPPM(float rs_r0_ratio, float m, float b) {
+  float ppm = pow(10.0, ((log10(rs_r0_ratio) - b) / m));
+  return (ppm < 0.0 || isnan(ppm) || isinf(ppm)) ? 0.0 : ppm;
+}
+
+// Helper: Convert 12-bit raw ADC value to sensor resistance Rs (in kOhms)
+float calculateSensorResistance(int adcRaw) {
+  float pinVoltage    = (adcRaw / 4095.0) * 3.3;
+  float sensorVoltage = pinVoltage * 1.5; // Undo 10k / 20k voltage divider
+
+  // Prevent division by zero near 0V or 5V rails
+  if (sensorVoltage < 0.05) sensorVoltage = 0.05;
+  if (sensorVoltage > 4.95) sensorVoltage = 4.95;
+
+  return RL_KOHM * ((5.0 - sensorVoltage) / sensorVoltage);
+}
+
+void setup() {
+  Serial.begin(115200);
+  while (!Serial) {
+    ; // Wait for Serial Monitor
+  }
+
+  analogReadResolution(12); // 0–4095 on STM32L4S5
+  pinMode(MQ_DIGITAL_PIN, INPUT);
+  pinMode(LED_BUILTIN, OUTPUT);
+
+  // Auto-calibrate R0 in clean air (ensure sensor has warmed up for 2–3 mins first)
+  Serial.println("Calibrating clean-air baseline R0 (keep sensor in fresh air)...");
+  float rsSum = 0.0;
+  for (int i = 0; i < 50; i++) {
+    int rawSample = analogRead(MQ_ANALOG_PIN);
+    rsSum += calculateSensorResistance(rawSample);
+    delay(100);
+  }
+  float avgRs = rsSum / 50.0;
+  R0_kOhm = avgRs / CLEAN_AIR_RATIO_MQ2;
+
+  Serial.print("Calibration complete! Baseline R0 = ");
+  Serial.print(R0_kOhm, 2);
+  Serial.println(" kOhm\n");
+}
+
+void loop() {
+  // 1. Read raw 12-bit ADC value (0–4095)
+  int adcRaw = analogRead(MQ_ANALOG_PIN);
+
+  // 2. Calculate pin voltage (0–3.3V), scaled sensor voltage (0–5V), and resistance ratio
+  float pinVoltage    = (adcRaw / 4095.0) * 3.3;
+  float sensorVoltage = pinVoltage * 1.5;
+  float Rs_kOhm       = calculateSensorResistance(adcRaw);
+  float ratio         = Rs_kOhm / R0_kOhm;
+
+  // 3. MQ-2 sensitivity curve slopes (m) and intercepts (b)
+  float lpgPPM      = getPPM(ratio, -0.47, 1.32); // LPG / Propane
+  float methanePPM  = getPPM(ratio, -0.38, 1.38); // Methane (CH4)
+  float hydrogenPPM = getPPM(ratio, -0.48, 1.53); // Hydrogen (H2)
+  float alcoholPPM  = getPPM(ratio, -0.37, 1.24); // Alcohol vapor
+  float smokePPM    = getPPM(ratio, -0.44, 1.51); // Smoke
+
+  // 4. Read digital threshold pin
+  bool gasAlert = (digitalRead(MQ_DIGITAL_PIN) == LOW);
+  digitalWrite(LED_BUILTIN, gasAlert ? HIGH : LOW);
+
+  // 5. Print Raw ADC + Voltages + Estimated PPMs + Digital Status
+  Serial.print("Raw ADC: ");
+  Serial.print(adcRaw);
+  Serial.print(" | Pin: ");
+  Serial.print(pinVoltage, 2);
+  Serial.print("V | Sensor AO: ");
+  Serial.print(sensorVoltage, 2);
+  Serial.print("V | Rs/R0: ");
+  Serial.print(ratio, 2);
+  Serial.print(" || LPG: ");
+  Serial.print(lpgPPM, 0);
+  Serial.print(" ppm | CH4: ");
+  Serial.print(methanePPM, 0);
+  Serial.print(" ppm | H2: ");
+  Serial.print(hydrogenPPM, 0);
+  Serial.print(" ppm | Alcohol: ");
+  Serial.print(alcoholPPM, 0);
+  Serial.print(" ppm | Smoke: ");
+  Serial.print(smokePPM, 0);
+  Serial.print(" ppm | DO: ");
+  Serial.println(gasAlert ? "ALERT!" : "Normal");
+
+  delay(1000);
+}

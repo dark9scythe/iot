@@ -1,0 +1,976 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>STM32 + Flying Fish MQ Gas Telemetry Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root {
+      --bg: #090d16;
+      --surface: #111827;
+      --surface-alt: #162033;
+      --border: #1f2d45;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --lpg: #38bdf8;
+      --ch4: #2dd4bf;
+      --h2: #818cf8;
+      --smoke: #fb7185;
+      --alcohol: #f472b6;
+      --voltage: #f59e0b;
+      --pin: #eab308;
+      --adc: #a78bfa;
+      --ratio: #c084fc;
+      --temp: #fb923c;
+      --hum: #34d399;
+      --ok: #10b981;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: radial-gradient(circle at top, #111b2e 0%, var(--bg) 55%);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 24px 16px 40px;
+    }
+
+    .container {
+      max-width: 1240px;
+      margin: 0 auto;
+    }
+
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 16px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px 22px;
+      margin-bottom: 20px;
+    }
+
+    .title-group h1 {
+      font-size: 1.35rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .title-group p {
+      color: var(--muted);
+      font-size: 0.85rem;
+      margin-top: 3px;
+    }
+
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--muted);
+    }
+
+    .badge.live {
+      color: var(--ok);
+      border-color: rgba(16, 185, 129, 0.4);
+      background: rgba(16, 185, 129, 0.08);
+    }
+
+    .badge.live .dot {
+      background: var(--ok);
+      box-shadow: 0 0 8px var(--ok);
+      animation: pulse 1.4s infinite;
+    }
+
+    .badge.alert {
+      color: #fca5a5;
+      border-color: rgba(239, 68, 68, 0.55);
+      background: rgba(239, 68, 68, 0.16);
+    }
+
+    .badge.alert .dot {
+      background: var(--danger);
+      box-shadow: 0 0 10px var(--danger);
+      animation: pulse 0.7s infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.35); opacity: 0.6; }
+    }
+
+    .reset-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 14px;
+      border-radius: 10px;
+      border: 1px solid rgba(239, 68, 68, 0.45);
+      background: rgba(239, 68, 68, 0.12);
+      color: #fca5a5;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .reset-btn:hover {
+      background: rgba(239, 68, 68, 0.24);
+      border-color: var(--danger);
+      color: #ffffff;
+    }
+
+    .section-label {
+      color: var(--muted);
+      font-size: 0.78rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      margin: 0 0 10px 4px;
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+      margin-bottom: 22px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px;
+    }
+
+    .card.inactive {
+      opacity: 0.6;
+    }
+
+    .card.danger-border {
+      border-color: rgba(239, 68, 68, 0.65);
+      box-shadow: 0 0 20px rgba(239, 68, 68, 0.14);
+    }
+
+    .card.ok-border {
+      border-color: rgba(16, 185, 129, 0.45);
+    }
+
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+      gap: 8px;
+    }
+
+    .card-label {
+      color: var(--muted);
+      font-size: 0.76rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+
+    .pill {
+      font-size: 0.7rem;
+      font-weight: 600;
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: var(--surface-alt);
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    .kpi-value {
+      font-size: 2.05rem;
+      font-weight: 800;
+      line-height: 1.1;
+      margin-bottom: 10px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .lpg-color { color: var(--lpg); }
+    .ch4-color { color: var(--ch4); }
+    .h2-color { color: var(--h2); }
+    .alcohol-color { color: var(--alcohol); }
+    .smoke-color { color: var(--smoke); }
+    .volt-color { color: var(--voltage); }
+    .pin-color { color: var(--pin); }
+    .adc-color { color: var(--adc); }
+    .ratio-color { color: var(--ratio); }
+    .temp-color { color: var(--temp); }
+    .hum-color { color: var(--hum); }
+    .ok-color { color: var(--ok); }
+    .danger-color { color: var(--danger); }
+
+    .kpi-footer {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.76rem;
+      color: var(--muted);
+      border-top: 1px solid var(--border);
+      padding-top: 9px;
+      gap: 8px;
+    }
+
+    .charts-row {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(460px, 1fr));
+      gap: 16px;
+      margin-bottom: 16px;
+    }
+
+    @media (max-width: 540px) {
+      .charts-row {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .chart-card h2 {
+      font-size: 0.98rem;
+      font-weight: 600;
+      margin-bottom: 2px;
+    }
+
+    .chart-card p {
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-bottom: 14px;
+    }
+
+    .chart-wrapper {
+      position: relative;
+      height: 255px;
+      width: 100%;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="title-group">
+        <h1>STM32 B-L4S5I + Flying Fish MQ Gas Telemetry</h1>
+        <p>Complete real-time gas PPM concentrations, raw STM32 electrical values, and ambient conditions</p>
+      </div>
+      <div class="controls">
+        <span id="statusBadge" class="badge">
+          <span class="dot"></span>
+          <span id="statusText">Connecting...</span>
+        </span>
+        <button id="resetBtn" class="reset-btn" onclick="resetValues()">
+          &#8635; Reset Values
+        </button>
+      </div>
+    </header>
+
+    <!-- Section 1: All 5 Gas Concentrations + Digital Threshold Status -->
+    <div class="section-label">Gas Concentrations &amp; Threshold Status</div>
+    <div class="kpi-grid">
+      <div class="card">
+        <div class="card-header">
+          <span class="card-label">LPG / Propane</span>
+          <span class="pill">PPM</span>
+        </div>
+        <div id="lpgVal" class="kpi-value lpg-color">-- ppm</div>
+        <div class="kpi-footer">
+          <span id="lpgMinMax">Min: -- | Max: --</span>
+          <span id="lpgAvg">Avg: --</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <span class="card-label">Methane (CH4)</span>
+          <span class="pill">PPM</span>
+        </div>
+        <div id="ch4Val" class="kpi-value ch4-color">-- ppm</div>
+        <div class="kpi-footer">
+          <span id="ch4MinMax">Min: -- | Max: --</span>
+          <span id="ch4Avg">Avg: --</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <span class="card-label">Hydrogen (H2)</span>
+          <span class="pill">PPM</span>
+        </div>
+        <div id="h2Val" class="kpi-value h2-color">-- ppm</div>
+        <div class="kpi-footer">
+          <span id="h2MinMax">Min: -- | Max: --</span>
+          <span id="h2Avg">Avg: --</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <span class="card-label">Alcohol Vapor</span>
+          <span class="pill">PPM</span>
+        </div>
+        <div id="alcoholVal" class="kpi-value alcohol-color">-- ppm</div>
+        <div class="kpi-footer">
+          <span id="alcoholMinMax">Min: -- | Max: --</span>
+          <span id="alcoholAvg">Avg: --</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <span class="card-label">Smoke</span>
+          <span class="pill">PPM</span>
+        </div>
+        <div id="smokeVal" class="kpi-value smoke-color">-- ppm</div>
+        <div class="kpi-footer">
+          <span id="smokeMinMax">Min: -- | Max: --</span>
+          <span id="smokeAvg">Avg: --</span>
+        </div>
+      </div>
+
+      <div id="doCard" class="card">
+        <div class="card-header">
+          <span class="card-label">Digital Out (DO / PD14)</span>
+          <span class="pill">Comparator</span>
+        </div>
+        <div id="doVal" class="kpi-value">--</div>
+        <div class="kpi-footer">
+          <span>Active LOW Trigger</span>
+          <span id="lastUpdated">Updated: --</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Section 2: Raw Electrical Values + Ambient Environment -->
+    <div class="section-label">STM32 Electrical Readings &amp; Ambient Environment</div>
+    <div class="kpi-grid">
+      <div class="card">
+        <div class="card-header">
+          <span class="card-label">Raw ADC (PC5)</span>
+          <span class="pill">0–4095 (12-Bit)</span>
+        </div>
+        <div id="adcVal" class="kpi-value adc-color">0</div>
+        <div class="kpi-footer">
+          <span id="adcMinMax">Min: -- | Max: --</span>
+          <span id="sampleCount">Samples: 0</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <span class="card-label">STM32 Pin Voltage (A0)</span>
+          <span class="pill">0–3.30 V</span>
+        </div>
+        <div id="pinVoltVal" class="kpi-value pin-color">0.00 V</div>
+        <div class="kpi-footer">
+          <span>After Voltage Divider</span>
+          <span>ADC1_IN14</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <span class="card-label">Sensor Analog Out (AO)</span>
+          <span class="pill">0–5.00 V</span>
+        </div>
+        <div id="aoVal" class="kpi-value volt-color">0.00 V</div>
+        <div class="kpi-footer">
+          <span>Unscaled MQ Output</span>
+          <span>1.5&times; Pin V</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <span class="card-label">Resistance Ratio (Rs/R0)</span>
+          <span class="pill">Clean Air &approx; 9.83</span>
+        </div>
+        <div id="ratioVal" class="kpi-value ratio-color">--</div>
+        <div class="kpi-footer">
+          <span>RL = 1.0 k&Omega;</span>
+          <span>Log-Log Curve</span>
+        </div>
+      </div>
+
+      <div id="tempCard" class="card inactive">
+        <div class="card-header">
+          <span class="card-label">Ambient Temperature</span>
+          <span class="pill">&deg;C</span>
+        </div>
+        <div id="tempVal" class="kpi-value temp-color">-- &deg;C</div>
+        <div class="kpi-footer">
+          <span></span>
+          <span id="tempStatus">Standby</span>
+        </div>
+      </div>
+
+      <div id="humCard" class="card inactive">
+        <div class="card-header">
+          <span class="card-label">Relative Humidity</span>
+          <span class="pill">% RH</span>
+        </div>
+        <div id="humVal" class="kpi-value hum-color">--%</div>
+        <div class="kpi-footer">
+          <span>Ambient Channel</span>
+          <span id="humStatus">Standby</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Row 1: Combustible Gases & Smoke/Alcohol Charts -->
+    <div class="charts-row">
+      <div class="card chart-card">
+        <h2>Combustible Gases (LPG, Methane CH4, Hydrogen H2)</h2>
+        <p>Estimated gas concentration in parts per million (PPM) over time</p>
+        <div class="chart-wrapper">
+          <canvas id="combustibleChart"></canvas>
+        </div>
+      </div>
+
+      <div class="card chart-card">
+        <h2>Smoke &amp; Alcohol Vapor Concentration</h2>
+        <p>Estimated particulates and ethanol vapor (PPM) over time</p>
+        <div class="chart-wrapper">
+          <canvas id="smokeAlcoholChart"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <!-- Row 2: Raw ADC & Sensor Voltage + Rs/R0 & Ambient Weather -->
+    <div class="charts-row">
+      <div class="card chart-card">
+        <h2>STM32 Raw ADC, Pin Voltage &amp; Sensor AO</h2>
+        <p>12-bit PC5 counts (0–4095), Pin A0 (0–3.3 V), and Sensor AO (0–5 V)</p>
+        <div class="chart-wrapper">
+          <canvas id="electricalChart"></canvas>
+        </div>
+      </div>
+
+      <div id="envChartCard" class="card chart-card inactive">
+        <h2>Rs/R0 Ratio &amp; Ambient Temperature / Humidity</h2>
+        <p>Sensor resistance ratio alongside ambient conditions (&deg;C and % RH)</p>
+        <div class="chart-wrapper">
+          <canvas id="envChart"></canvas>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let ignoreUntil = 0;
+
+    function buildAxisOptions(yTitle, yMin, yMax) {
+      return {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: false,
+        interaction: { mode: "index", intersect: false },
+        plugins: {
+          legend: {
+            labels: { color: "#e2e8f0", boxWidth: 12, font: { size: 12 } }
+          }
+        },
+        scales: {
+          x: {
+            title: {
+              display: true,
+              text: "Timestamp (HH:MM:SS)",
+              color: "#94a3b8",
+              font: { size: 11, weight: "600" }
+            },
+            ticks: { color: "#94a3b8", maxTicksLimit: 7, font: { size: 11 } },
+            grid: { color: "rgba(51, 65, 85, 0.35)" }
+          },
+          y: {
+            min: yMin,
+            max: yMax,
+            title: {
+              display: true,
+              text: yTitle,
+              color: "#94a3b8",
+              font: { size: 11, weight: "600" }
+            },
+            ticks: { color: "#94a3b8", font: { size: 11 } },
+            grid: { color: "rgba(51, 65, 85, 0.35)" }
+          }
+        }
+      };
+    }
+
+    // 1. Combustible Gases Chart (LPG, CH4, H2)
+    const combustibleChart = new Chart(document.getElementById("combustibleChart"), {
+      type: "line",
+      data: {
+        labels: [],
+        datasets: [
+          {
+            label: "LPG (ppm)",
+            data: [],
+            borderColor: "#38bdf8",
+            backgroundColor: "rgba(56, 189, 248, 0.14)",
+            borderWidth: 2.5,
+            pointRadius: 2,
+            fill: true,
+            tension: 0.3
+          },
+          {
+            label: "Methane CH4 (ppm)",
+            data: [],
+            borderColor: "#2dd4bf",
+            borderWidth: 2,
+            pointRadius: 2,
+            fill: false,
+            tension: 0.3
+          },
+          {
+            label: "Hydrogen H2 (ppm)",
+            data: [],
+            borderColor: "#818cf8",
+            borderWidth: 2,
+            pointRadius: 2,
+            fill: false,
+            tension: 0.3
+          }
+        ]
+      },
+      options: buildAxisOptions("Concentration (PPM)", 0, undefined)
+    });
+
+    // 2. Smoke & Alcohol Chart
+    const smokeAlcoholChart = new Chart(document.getElementById("smokeAlcoholChart"), {
+      type: "line",
+      data: {
+        labels: [],
+        datasets: [
+          {
+            label: "Smoke (ppm)",
+            data: [],
+            borderColor: "#fb7185",
+            backgroundColor: "rgba(251, 113, 133, 0.15)",
+            borderWidth: 2.5,
+            pointRadius: 2,
+            fill: true,
+            tension: 0.3
+          },
+          {
+            label: "Alcohol (ppm)",
+            data: [],
+            borderColor: "#f472b6",
+            borderWidth: 2,
+            pointRadius: 2,
+            fill: false,
+            tension: 0.3
+          }
+        ]
+      },
+      options: buildAxisOptions("Concentration (PPM)", 0, undefined)
+    });
+
+    // 3. Dual-Axis Raw ADC, Pin Voltage & Sensor AO Chart
+    const electricalChart = new Chart(document.getElementById("electricalChart"), {
+      type: "line",
+      data: {
+        labels: [],
+        datasets: [
+          {
+            label: "Raw ADC (0–4095)",
+            data: [],
+            borderColor: "#a78bfa",
+            backgroundColor: "rgba(167, 139, 250, 0.12)",
+            borderWidth: 2,
+            pointRadius: 2,
+            yAxisID: "y",
+            fill: true,
+            tension: 0.25
+          },
+          {
+            label: "Sensor AO (V)",
+            data: [],
+            borderColor: "#f59e0b",
+            borderWidth: 2.5,
+            pointRadius: 2,
+            yAxisID: "y1",
+            fill: false,
+            tension: 0.25
+          },
+          {
+            label: "Pin A0 (V)",
+            data: [],
+            borderColor: "#eab308",
+            borderDash: [4, 4],
+            borderWidth: 2,
+            pointRadius: 2,
+            yAxisID: "y1",
+            fill: false,
+            tension: 0.25
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: false,
+        interaction: { mode: "index", intersect: false },
+        plugins: {
+          legend: {
+            labels: { color: "#e2e8f0", boxWidth: 12, font: { size: 12 } }
+          }
+        },
+        scales: {
+          x: {
+            title: {
+              display: true,
+              text: "Timestamp (HH:MM:SS)",
+              color: "#94a3b8",
+              font: { size: 11, weight: "600" }
+            },
+            ticks: { color: "#94a3b8", maxTicksLimit: 7, font: { size: 11 } },
+            grid: { color: "rgba(51, 65, 85, 0.35)" }
+          },
+          y: {
+            type: "linear",
+            position: "left",
+            min: 0,
+            max: 4095,
+            title: {
+              display: true,
+              text: "Raw ADC Counts",
+              color: "#a78bfa",
+              font: { size: 11, weight: "600" }
+            },
+            ticks: { color: "#a78bfa", font: { size: 11 } },
+            grid: { color: "rgba(51, 65, 85, 0.35)" }
+          },
+          y1: {
+            type: "linear",
+            position: "right",
+            min: 0,
+            max: 5,
+            title: {
+              display: true,
+              text: "Voltage (V)",
+              color: "#f59e0b",
+              font: { size: 11, weight: "600" }
+            },
+            ticks: { color: "#f59e0b", font: { size: 11 }, callback: (v) => `${v.toFixed(1)}V` },
+            grid: { drawOnChartArea: false }
+          }
+        }
+      }
+    });
+
+    // 4. Rs/R0 Ratio & Ambient Temperature / Humidity Chart
+    const envChart = new Chart(document.getElementById("envChart"), {
+      type: "line",
+      data: {
+        labels: [],
+        datasets: [
+          {
+            label: "Rs/R0 Ratio",
+            data: [],
+            borderColor: "#c084fc",
+            borderWidth: 2.5,
+            pointRadius: 2,
+            yAxisID: "y",
+            tension: 0.3
+          },
+          {
+            label: "Temperature (°C)",
+            data: [],
+            borderColor: "#fb923c",
+            borderWidth: 2,
+            pointRadius: 2,
+            yAxisID: "y",
+            tension: 0.3
+          },
+          {
+            label: "Humidity (%)",
+            data: [],
+            borderColor: "#34d399",
+            backgroundColor: "rgba(52, 211, 153, 0.12)",
+            borderWidth: 2,
+            pointRadius: 2,
+            yAxisID: "y1",
+            fill: true,
+            tension: 0.3
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: false,
+        interaction: { mode: "index", intersect: false },
+        plugins: {
+          legend: {
+            labels: { color: "#e2e8f0", boxWidth: 12, font: { size: 12 } }
+          }
+        },
+        scales: {
+          x: {
+            title: {
+              display: true,
+              text: "Timestamp (HH:MM:SS)",
+              color: "#94a3b8",
+              font: { size: 11, weight: "600" }
+            },
+            ticks: { color: "#94a3b8", maxTicksLimit: 7, font: { size: 11 } },
+            grid: { color: "rgba(51, 65, 85, 0.35)" }
+          },
+          y: {
+            type: "linear",
+            position: "left",
+            min: 0,
+            title: {
+              display: true,
+              text: "Rs/R0 & Temp (°C)",
+              color: "#c084fc",
+              font: { size: 11, weight: "600" }
+            },
+            ticks: { color: "#c084fc", font: { size: 11 } },
+            grid: { color: "rgba(51, 65, 85, 0.35)" }
+          },
+          y1: {
+            type: "linear",
+            position: "right",
+            min: 0,
+            max: 100,
+            title: {
+              display: true,
+              text: "Humidity (%)",
+              color: "#34d399",
+              font: { size: 11, weight: "600" }
+            },
+            ticks: { color: "#34d399", font: { size: 11 }, callback: (v) => `${v}%` },
+            grid: { drawOnChartArea: false }
+          }
+        }
+      }
+    });
+
+    function computeStats(values) {
+      const valid = values.filter((v) => typeof v === "number" && !isNaN(v));
+      if (!valid.length) return null;
+      return {
+        min: Math.min(...valid),
+        max: Math.max(...valid),
+        avg: Math.round(valid.reduce((a, b) => a + b, 0) / valid.length)
+      };
+    }
+
+    function updateGasCard(valId, minMaxId, avgId, currentVal, historyValues, isLive) {
+      document.getElementById(valId).textContent = isLive ? `${currentVal} ppm` : "-- ppm";
+      const stats = computeStats(historyValues);
+      document.getElementById(minMaxId).textContent = stats
+        ? `Min: ${stats.min} | Max: ${stats.max}`
+        : "Min: -- | Max: --";
+      document.getElementById(avgId).textContent = stats ? `Avg: ${stats.avg}` : "Avg: --";
+    }
+
+    function clearDashboardUI() {
+      ["lpg", "ch4", "h2", "alcohol", "smoke"].forEach((g) => {
+        document.getElementById(`${g}Val`).textContent = "-- ppm";
+        document.getElementById(`${g}MinMax`).textContent = "Min: -- | Max: --";
+        document.getElementById(`${g}Avg`).textContent = "Avg: --";
+      });
+
+      const doVal = document.getElementById("doVal");
+      const doCard = document.getElementById("doCard");
+      doVal.textContent = "--";
+      doVal.className = "kpi-value";
+      doCard.className = "card";
+
+      document.getElementById("adcVal").textContent = "0";
+      document.getElementById("adcMinMax").textContent = "Min: -- | Max: --";
+      document.getElementById("sampleCount").textContent = "Samples: 0";
+      document.getElementById("pinVoltVal").textContent = "0.00 V";
+      document.getElementById("aoVal").textContent = "0.00 V";
+      document.getElementById("ratioVal").textContent = "--";
+      document.getElementById("lastUpdated").textContent = "Updated: --";
+
+      document.getElementById("tempVal").innerHTML = "-- &deg;C";
+      document.getElementById("humVal").textContent = "--%";
+      document.getElementById("tempStatus").textContent = "Standby";
+      document.getElementById("humStatus").textContent = "Standby";
+      document.getElementById("tempCard").classList.add("inactive");
+      document.getElementById("humCard").classList.add("inactive");
+      document.getElementById("envChartCard").classList.add("inactive");
+
+      [combustibleChart, smokeAlcoholChart, electricalChart, envChart].forEach((chart) => {
+        chart.data.labels = [];
+        chart.data.datasets.forEach((ds) => (ds.data = []));
+        chart.update();
+      });
+    }
+
+    async function resetValues() {
+      const btn = document.getElementById("resetBtn");
+      btn.disabled = true;
+      btn.textContent = "Clearing...";
+      ignoreUntil = Date.now() + 1200;
+
+      try {
+        await fetch("/api/reset", { method: "POST" });
+        clearDashboardUI();
+        btn.textContent = "✓ Cleared";
+      } catch (err) {
+        console.error("Reset failed:", err);
+        btn.textContent = "Error";
+      } finally {
+        setTimeout(() => {
+          btn.disabled = false;
+          btn.innerHTML = "&#8635; Reset Values";
+        }, 1200);
+      }
+    }
+
+    async function refresh() {
+      if (Date.now() < ignoreUntil) return;
+
+      try {
+        const res = await fetch("/api/latest");
+        const { latest, history } = await res.json();
+
+        const badge = document.getElementById("statusBadge");
+        const statusText = document.getElementById("statusText");
+        const doCard = document.getElementById("doCard");
+        const doVal = document.getElementById("doVal");
+
+        const ageSec = latest.updatedAt
+          ? (Date.now() - new Date(latest.updatedAt).getTime()) / 1000
+          : 999;
+
+        const isLive = Boolean(latest.updatedAt) && ageSec <= 10;
+
+        if (!isLive) {
+          badge.className = "badge";
+          statusText.textContent = latest.updatedAt ? "Sensor Offline" : "Waiting for Sensor";
+          doCard.className = "card";
+          doVal.className = "kpi-value";
+          doVal.textContent = "--";
+        } else if (latest.alert) {
+          badge.className = "badge alert";
+          statusText.textContent = "GAS THRESHOLD ALERT!";
+          doCard.className = "card danger-border";
+          doVal.className = "kpi-value danger-color";
+          doVal.textContent = "ALERT!";
+        } else {
+          badge.className = "badge live";
+          statusText.textContent = "Live • Clean Air";
+          doCard.className = "card ok-border";
+          doVal.className = "kpi-value ok-color";
+          doVal.textContent = "Normal";
+        }
+
+        // Update all 5 individual Gas PPM cards
+        updateGasCard("lpgVal", "lpgMinMax", "lpgAvg", latest.lpg, history.map((h) => h.lpg), isLive);
+        updateGasCard("ch4Val", "ch4MinMax", "ch4Avg", latest.ch4, history.map((h) => h.ch4), isLive);
+        updateGasCard("h2Val", "h2MinMax", "h2Avg", latest.h2, history.map((h) => h.h2), isLive);
+        updateGasCard("alcoholVal", "alcoholMinMax", "alcoholAvg", latest.alcohol, history.map((h) => h.alcohol), isLive);
+        updateGasCard("smokeVal", "smokeMinMax", "smokeAvg", latest.smoke, history.map((h) => h.smoke), isLive);
+
+        // Update Raw ADC, Pin Voltage, Sensor AO, and Rs/R0
+        const adcStats = computeStats(history.map((h) => h.rawAdc));
+        document.getElementById("adcVal").textContent = isLive ? latest.rawAdc.toLocaleString() : "0";
+        document.getElementById("adcMinMax").textContent = adcStats
+          ? `Min: ${adcStats.min} | Max: ${adcStats.max}`
+          : "Min: -- | Max: --";
+        document.getElementById("sampleCount").textContent = `Samples: ${history.length}`;
+
+        document.getElementById("pinVoltVal").textContent = isLive ? `${latest.pinVoltage.toFixed(2)} V` : "0.00 V";
+        document.getElementById("aoVal").textContent = isLive ? `${latest.sensorVoltage.toFixed(2)} V` : "0.00 V";
+        document.getElementById("ratioVal").textContent = isLive ? latest.rsR0Ratio.toFixed(2) : "--";
+
+        document.getElementById("lastUpdated").textContent = latest.updatedAt
+          ? `Updated: ${new Date(latest.updatedAt).toLocaleTimeString([], { hour12: false })}`
+          : "Updated: --";
+
+        // Update Ambient Temperature & Humidity
+        const tempCard = document.getElementById("tempCard");
+        const humCard = document.getElementById("humCard");
+        const envChartCard = document.getElementById("envChartCard");
+
+        if (isLive && latest.tempC !== null && latest.humidity !== null) {
+          tempCard.classList.remove("inactive");
+          humCard.classList.remove("inactive");
+          envChartCard.classList.remove("inactive");
+
+          document.getElementById("tempVal").innerHTML = `${latest.tempC.toFixed(1)} &deg;C`;
+          document.getElementById("humVal").textContent = `${Math.round(latest.humidity)}%`;
+          document.getElementById("tempStatus").textContent = "Active";
+          document.getElementById("humStatus").textContent = "Active";
+        } else {
+          tempCard.classList.add("inactive");
+          humCard.classList.add("inactive");
+          envChartCard.classList.add("inactive");
+
+          document.getElementById("tempVal").innerHTML = "-- &deg;C";
+          document.getElementById("humVal").textContent = "--%";
+          document.getElementById("tempStatus").textContent = "Standby";
+          document.getElementById("humStatus").textContent = "Standby";
+        }
+
+        // Update all 4 Charts
+        const labels = history.map((h) => h.time);
+
+        combustibleChart.data.labels = labels;
+        combustibleChart.data.datasets[0].data = history.map((h) => h.lpg);
+        combustibleChart.data.datasets[1].data = history.map((h) => h.ch4);
+        combustibleChart.data.datasets[2].data = history.map((h) => h.h2);
+        combustibleChart.update();
+
+        smokeAlcoholChart.data.labels = labels;
+        smokeAlcoholChart.data.datasets[0].data = history.map((h) => h.smoke);
+        smokeAlcoholChart.data.datasets[1].data = history.map((h) => h.alcohol);
+        smokeAlcoholChart.update();
+
+        electricalChart.data.labels = labels;
+        electricalChart.data.datasets[0].data = history.map((h) => h.rawAdc);
+        electricalChart.data.datasets[1].data = history.map((h) => h.sensorVoltage);
+        electricalChart.data.datasets[2].data = history.map((h) => h.pinVoltage);
+        electricalChart.update();
+
+        envChart.data.labels = isLive ? labels : [];
+        envChart.data.datasets[0].data = isLive ? history.map((h) => h.rsR0Ratio) : [];
+        envChart.data.datasets[1].data = isLive ? history.map((h) => h.tempC) : [];
+        envChart.data.datasets[2].data = isLive ? history.map((h) => h.humidity) : [];
+        envChart.update();
+      } catch (err) {
+        console.error(err);
+      }
+    }
+
+    setInterval(refresh, 1000);
+    refresh();
+  </script>
+</body>
+</html>
