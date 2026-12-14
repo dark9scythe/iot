@@ -1,3 +1,4 @@
+import os
 import re
 import time
 import serial
@@ -5,14 +6,16 @@ import requests
 
 SERIAL_PORT = "COM12"
 BAUD_RATE   = 115200
-SERVER_URL  = "https://iot-jilm.onrender.com/api/readings"
-API_KEY     = "Diwakar@Disha1234"
+SERVER_URL  = "https://iot-i0v0.onrender.com/api/readings"
+API_KEY     = os.getenv("IOT_API_KEY", "Diwakar@Disha1234")  # better: set IOT_API_KEY as an env variable
 
 ser = serial.Serial(SERIAL_PORT, BAUD_RATE, timeout=2)
-print(f"Connected to {SERIAL_PORT}. Streaming MQ Gas Telemetry to {SERVER_URL}...")
+print(f"Connected to {SERIAL_PORT}. Streaming MQ Gas + DHT11 telemetry to {SERVER_URL}...")
 
 # Matches:
-# Raw ADC: 615 | Pin: 0.50V | Sensor AO: 0.74V | Rs/R0: 9.83 || LPG: 12 ppm | CH4: 8 ppm | H2: 14 ppm | Alcohol: 6 ppm | Smoke: 16 ppm | DO: Normal
+# Raw ADC: 615 | Pin: 0.50V | Sensor AO: 0.74V | Rs/R0: 9.83 || LPG: 12 ppm | CH4: 8 ppm | H2: 14 ppm |
+# Alcohol: 6 ppm | Smoke: 16 ppm || Temp: 27.0 C | Humidity: 55 % | DO: Normal
+# Also handles "--" before the first good DHT read, and the "(DHT read failed...)" note.
 LINE_PATTERN = re.compile(
     r"Raw ADC:\s*(\d+)\s*\|\s*"
     r"Pin:\s*([\d.]+)V\s*\|\s*"
@@ -22,9 +25,17 @@ LINE_PATTERN = re.compile(
     r"CH4:\s*(\d+)\s*ppm\s*\|\s*"
     r"H2:\s*(\d+)\s*ppm\s*\|\s*"
     r"Alcohol:\s*(\d+)\s*ppm\s*\|\s*"
-    r"Smoke:\s*(\d+)\s*ppm\s*\|\s*"
+    r"Smoke:\s*(\d+)\s*ppm\s*\|\|\s*"
+    r"Temp:\s*(--|-?[\d.]+)\s*C\s*\|\s*"
+    r"Humidity:\s*(--|[\d.]+)\s*%"
+    r"(\s*\(DHT read failed[^)]*\))?\s*\|\s*"
     r"DO:\s*(ALERT!|Normal)"
 )
+
+
+def to_float_or_none(value):
+    return None if value == "--" else float(value)
+
 
 while True:
     try:
@@ -46,7 +57,10 @@ while True:
                 "h2": int(match.group(7)),
                 "alcohol": int(match.group(8)),
                 "smoke": int(match.group(9)),
-                "alert": (match.group(10) == "ALERT!")
+                "temperature": to_float_or_none(match.group(10)),  # deg C
+                "humidity": to_float_or_none(match.group(11)),     # % RH
+                "dhtStale": match.group(12) is not None,           # True if the last DHT read failed
+                "alert": (match.group(13) == "ALERT!")
             }
 
             r = requests.post(
